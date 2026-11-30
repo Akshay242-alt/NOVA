@@ -94,3 +94,35 @@ def test_logger_file_output(isolated_logger, tmp_path):
     content = log_file.read_text(encoding="utf-8")
 
     assert "NOVA file logging test" in content
+
+
+def test_close_logger_removes_and_closes_handlers(isolated_logger):
+
+    logger = nova_logger.setup_logger("INFO")
+
+    handlers = logger.handlers[:]
+
+    assert len(handlers) == 2
+
+    nova_logger.close_logger(logger)
+
+    # All handlers should be removed
+    assert logger.handlers == []
+
+    # All previously attached handlers should be closed
+    assert all(handler._closed for handler in handlers)
+
+
+def test_close_logger_can_be_called_repeatedly(isolated_logger):
+
+    logger = nova_logger.setup_logger("INFO")
+
+    nova_logger.close_logger(logger)
+    nova_logger.close_logger(logger)
+
+    assert logger.handlers == []
+
+
+def test_close_logger_handles_none():
+
+    nova_logger.close_logger(None)

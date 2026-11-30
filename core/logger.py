@@ -54,3 +54,19 @@ def setup_logger(log_level="INFO"):
     logger.addHandler(console_handler)
 
     return logger
+
+
+def close_logger(logger):
+    """Flush and close all handlers attached to a logger."""
+
+    if logger is None:
+        return
+
+    for handler in logger.handlers[:]:
+
+        try:
+            handler.flush()
+
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
