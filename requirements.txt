@@ -1,3 +1,2 @@
-openai
-python-dotenv
-pytest
+openai==3.60.0
+python-dotenv==1.2.4

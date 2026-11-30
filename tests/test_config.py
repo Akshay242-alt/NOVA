@@ -88,6 +88,33 @@ def test_invalid_data_type(settings_path, valid_settings):
         load_settings()
 
 
+def test_boolean_field_rejects_integer(settings_path, valid_settings):
+
+    valid_settings["voice_enabled"] = 1
+
+    settings_path.write_text(
+        json.dumps(valid_settings),
+        encoding="utf-8"
+    )
+
+    with pytest.raises(TypeError, match="Invalid type"):
+        load_settings()
+
+
+def test_log_level_is_normalized(settings_path, valid_settings):
+
+    valid_settings["log_level"] = "info"
+
+    settings_path.write_text(
+        json.dumps(valid_settings),
+        encoding="utf-8"
+    )
+
+    settings = load_settings()
+
+    assert settings["log_level"] == "INFO"
+
+
 def test_empty_assistant_name(settings_path, valid_settings):
 
     valid_settings["assistant_name"] = "   "
