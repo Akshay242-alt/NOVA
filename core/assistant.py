@@ -7,6 +7,9 @@ from enum import Enum, auto
 
 from config_loader import load_settings
 from core.logger import setup_logger, close_logger
+from memory.database import initialize_database
+from memory.memory_manager import MemoryManager
+from privacy.permissions import PermissionManager
 
 
 APP_VERSION = "0.1.0"
@@ -30,6 +33,9 @@ class NOVAAssistant:
 
         self.settings = None
         self.logger = None
+
+        self.permission_manager = None
+        self.memory_manager = None
 
         self.state = AssistantState.CREATED
         self.startup_time = None
@@ -58,8 +64,10 @@ class NOVAAssistant:
         self.startup_time = time.perf_counter()
 
         try:
+            # Load application configuration.
             self.settings = load_settings()
 
+            # Initialize application logging.
             self.logger = setup_logger(
                 self.settings["log_level"]
             )
@@ -76,6 +84,27 @@ class NOVAAssistant:
             self.logger.info(
                 "Operating system: %s",
                 platform.platform()
+            )
+
+            # Initialize the persistent memory database.
+            database_path = initialize_database()
+
+            self.logger.info(
+                "Memory database initialized: %s",
+                database_path
+            )
+
+            # Create privacy permissions.
+            # All permissions are disabled by default.
+            self.permission_manager = PermissionManager()
+
+            # Create the memory manager using those permissions.
+            self.memory_manager = MemoryManager(
+                permissions=self.permission_manager
+            )
+
+            self.logger.info(
+                "Memory and privacy systems initialized."
             )
 
             self.logger.info("Configuration loaded successfully.")
@@ -119,6 +148,9 @@ class NOVAAssistant:
                 )
 
             finally:
+                self.memory_manager = None
+                self.permission_manager = None
+
                 try:
                     close_logger(self.logger)
                 except Exception:
@@ -147,6 +179,10 @@ class NOVAAssistant:
                     "NOVA failed before logger initialization."
                 )
 
+            # Release partially initialized components.
+            self.memory_manager = None
+            self.permission_manager = None
+
             try:
                 close_logger(self.logger)
             except Exception:
@@ -157,7 +193,7 @@ class NOVAAssistant:
             return False
 
     def shutdown(self):
-        """Safely shut down NOVA and release logging resources."""
+        """Safely shut down NOVA and release resources."""
 
         if self.state == AssistantState.SHUTDOWN:
             return
@@ -177,6 +213,10 @@ class NOVAAssistant:
             )
 
         finally:
+            # Discard temporary memory proposals and permissions.
+            self.memory_manager = None
+            self.permission_manager = None
+
             try:
                 close_logger(self.logger)
             except Exception:

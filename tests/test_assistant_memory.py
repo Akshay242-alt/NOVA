@@ -1,0 +1,165 @@
+
+import pytest
+
+import core.assistant as assistant_module
+
+from core.assistant import NOVAAssistant, AssistantState
+from memory.memory_manager import MemoryManager
+from privacy.permissions import PermissionManager
+
+
+@pytest.fixture
+def assistant(monkeypatch):
+
+    fake_settings = {
+        "assistant_name": "NOVA",
+        "owner_name": "User",
+        "mode": "development",
+        "voice_enabled": False,
+        "memory_enabled": False,
+        "auto_git_enabled": False,
+        "notifications_enabled": True,
+        "log_level": "INFO"
+    }
+
+    class FakeLogger:
+
+        def info(self, *args, **kwargs):
+            pass
+
+        def warning(self, *args, **kwargs):
+            pass
+
+        def exception(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(
+        assistant_module,
+        "load_settings",
+        lambda: fake_settings
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "setup_logger",
+        lambda level: FakeLogger()
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "initialize_database",
+        lambda: "test-memory.db"
+    )
+
+    return NOVAAssistant()
+
+
+def test_memory_components_are_created_during_startup(assistant):
+
+    assert assistant.initialize() is True
+
+    assert isinstance(
+        assistant.permission_manager,
+        PermissionManager
+    )
+
+    assert isinstance(
+        assistant.memory_manager,
+        MemoryManager
+    )
+
+
+def test_memory_manager_uses_assistants_permissions(assistant):
+
+    assistant.initialize()
+
+    assert (
+        assistant.memory_manager.permissions
+        is assistant.permission_manager
+    )
+
+
+def test_all_memory_permissions_start_disabled(assistant):
+
+    assistant.initialize()
+
+    assert assistant.permission_manager.get_permissions() == {
+        "memory_access": False,
+        "memory_suggestions": False,
+        "memory_modifications": False
+    }
+
+
+def test_database_initialization_failure_prevents_startup(
+    assistant,
+    monkeypatch
+):
+
+    def raise_database_error():
+        raise OSError("Database initialization failed")
+
+    monkeypatch.setattr(
+        assistant_module,
+        "initialize_database",
+        raise_database_error
+    )
+
+    result = assistant.initialize()
+
+    assert result is False
+    assert assistant.state == AssistantState.FAILED
+    assert assistant.memory_manager is None
+    assert assistant.permission_manager is None
+
+
+def test_pending_suggestions_are_discarded_on_shutdown(assistant):
+
+    assistant.initialize()
+
+    assistant.permission_manager.set_memory_suggestions(True)
+
+    suggestion_id = assistant.memory_manager.suggest_memory(
+        category="profile",
+        content="Learning Python.",
+        source="test"
+    )
+
+    assert suggestion_id
+    assert len(assistant.memory_manager._pending_suggestions) == 1
+
+    assistant.shutdown()
+
+    assert assistant.state == AssistantState.SHUTDOWN
+    assert assistant.memory_manager is None
+    assert assistant.permission_manager is None
+
+
+def test_shutdown_releases_memory_components(assistant):
+
+    assistant.initialize()
+
+    assistant.shutdown()
+
+    assert assistant.memory_manager is None
+    assert assistant.permission_manager is None
+    assert assistant.state == AssistantState.SHUTDOWN
+
+
+def test_startup_failure_does_not_leave_memory_components(
+    assistant,
+    monkeypatch
+):
+
+    def raise_database_error():
+        raise RuntimeError("Simulated database failure")
+
+    monkeypatch.setattr(
+        assistant_module,
+        "initialize_database",
+        raise_database_error
+    )
+
+    assert assistant.initialize() is False
+
+    assert assistant.memory_manager is None
+    assert assistant.permission_manager is None
