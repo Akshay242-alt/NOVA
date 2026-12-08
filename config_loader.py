@@ -9,6 +9,12 @@ BASE_DIR = Path(__file__).resolve().parent
 # Settings file location
 SETTINGS_PATH = BASE_DIR / "config" / "settings.json"
 
+# Supported AI providers
+SUPPORTED_AI_PROVIDERS = {
+    "mock",
+    "openai"
+}
+
 
 def load_settings():
     """Load and validate NOVA configuration."""
@@ -40,7 +46,9 @@ def load_settings():
         "memory_enabled": bool,
         "auto_git_enabled": bool,
         "notifications_enabled": bool,
-        "log_level": str
+        "log_level": str,
+        "ai_provider": str,
+        "ai_model": str
     }
 
     for key, expected_type in required_settings.items():
@@ -56,7 +64,7 @@ def load_settings():
                 f"Expected {expected_type.__name__}."
             )
 
-    # Normalize log level
+    # Normalize log level.
     settings["log_level"] = settings["log_level"].upper()
 
     valid_log_levels = {
@@ -72,12 +80,32 @@ def load_settings():
             f"Invalid log level: {settings['log_level']}"
         )
 
-    # Validate important string values
-    for key in ["assistant_name", "owner_name", "mode"]:
+    # Validate important string values.
+    string_settings = [
+        "assistant_name",
+        "owner_name",
+        "mode",
+        "ai_provider",
+        "ai_model"
+    ]
 
-        if not settings[key].strip():
+    for key in string_settings:
+
+        settings[key] = settings[key].strip()
+
+        if not settings[key]:
             raise ValueError(
                 f"Configuration value '{key}' cannot be empty."
             )
+
+    # Normalize AI provider.
+    settings["ai_provider"] = settings["ai_provider"].lower()
+
+    if settings["ai_provider"] not in SUPPORTED_AI_PROVIDERS:
+        raise ValueError(
+            f"Unsupported AI provider: {settings['ai_provider']}. "
+            f"Supported providers: "
+            f"{', '.join(sorted(SUPPORTED_AI_PROVIDERS))}."
+        )
 
     return settings

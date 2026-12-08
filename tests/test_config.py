@@ -18,7 +18,9 @@ def valid_settings():
         "memory_enabled": False,
         "auto_git_enabled": False,
         "notifications_enabled": True,
-        "log_level": "INFO"
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
     }
 
 
@@ -37,12 +39,16 @@ def settings_path(tmp_path, monkeypatch):
     return path
 
 
-def test_valid_configuration(settings_path, valid_settings):
-
-    settings_path.write_text(
-        json.dumps(valid_settings),
+def write_settings(path, settings):
+    path.write_text(
+        json.dumps(settings),
         encoding="utf-8"
     )
+
+
+def test_valid_configuration(settings_path, valid_settings):
+
+    write_settings(settings_path, valid_settings)
 
     settings = load_settings()
 
@@ -53,10 +59,7 @@ def test_invalid_log_level(settings_path, valid_settings):
 
     valid_settings["log_level"] = "INVALID"
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     with pytest.raises(ValueError, match="Invalid log level"):
         load_settings()
@@ -66,10 +69,7 @@ def test_missing_setting(settings_path, valid_settings):
 
     valid_settings.pop("assistant_name")
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     with pytest.raises(ValueError, match="Missing configuration setting"):
         load_settings()
@@ -79,10 +79,7 @@ def test_invalid_data_type(settings_path, valid_settings):
 
     valid_settings["voice_enabled"] = "True"
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     with pytest.raises(TypeError, match="Invalid type"):
         load_settings()
@@ -92,10 +89,7 @@ def test_boolean_field_rejects_integer(settings_path, valid_settings):
 
     valid_settings["voice_enabled"] = 1
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     with pytest.raises(TypeError, match="Invalid type"):
         load_settings()
@@ -105,10 +99,7 @@ def test_log_level_is_normalized(settings_path, valid_settings):
 
     valid_settings["log_level"] = "info"
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     settings = load_settings()
 
@@ -119,10 +110,7 @@ def test_empty_assistant_name(settings_path, valid_settings):
 
     valid_settings["assistant_name"] = "   "
 
-    settings_path.write_text(
-        json.dumps(valid_settings),
-        encoding="utf-8"
-    )
+    write_settings(settings_path, valid_settings)
 
     with pytest.raises(ValueError, match="cannot be empty"):
         load_settings()
@@ -153,4 +141,78 @@ def test_invalid_structure(settings_path):
 def test_missing_file(settings_path):
 
     with pytest.raises(FileNotFoundError, match="Settings file not found"):
+        load_settings()
+
+
+def test_valid_mock_provider(settings_path, valid_settings):
+
+    write_settings(settings_path, valid_settings)
+
+    settings = load_settings()
+
+    assert settings["ai_provider"] == "mock"
+
+
+def test_valid_openai_provider(settings_path, valid_settings):
+
+    valid_settings["ai_provider"] = "openai"
+
+    write_settings(settings_path, valid_settings)
+
+    settings = load_settings()
+
+    assert settings["ai_provider"] == "openai"
+
+
+def test_provider_name_is_normalized(settings_path, valid_settings):
+
+    valid_settings["ai_provider"] = "OPENAI"
+
+    write_settings(settings_path, valid_settings)
+
+    settings = load_settings()
+
+    assert settings["ai_provider"] == "openai"
+
+
+def test_invalid_provider(settings_path, valid_settings):
+
+    valid_settings["ai_provider"] = "unsupported"
+
+    write_settings(settings_path, valid_settings)
+
+    with pytest.raises(ValueError, match="Unsupported AI provider"):
+        load_settings()
+
+
+@pytest.mark.parametrize("field", ["ai_provider", "ai_model"])
+def test_missing_ai_setting(settings_path, valid_settings, field):
+
+    valid_settings.pop(field)
+
+    write_settings(settings_path, valid_settings)
+
+    with pytest.raises(ValueError, match="Missing configuration setting"):
+        load_settings()
+
+
+@pytest.mark.parametrize("field", ["ai_provider", "ai_model"])
+def test_invalid_ai_setting_type(settings_path, valid_settings, field):
+
+    valid_settings[field] = 123
+
+    write_settings(settings_path, valid_settings)
+
+    with pytest.raises(TypeError, match="Invalid type"):
+        load_settings()
+
+
+@pytest.mark.parametrize("field", ["ai_provider", "ai_model"])
+def test_empty_ai_setting(settings_path, valid_settings, field):
+
+    valid_settings[field] = "   "
+
+    write_settings(settings_path, valid_settings)
+
+    with pytest.raises(ValueError, match="cannot be empty"):
         load_settings()

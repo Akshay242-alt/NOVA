@@ -21,7 +21,9 @@ def mock_successful_initialization(monkeypatch):
         "memory_enabled": False,
         "auto_git_enabled": False,
         "notifications_enabled": True,
-        "log_level": "INFO"
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
     }
 
     class FakeLogger:
@@ -35,6 +37,23 @@ def mock_successful_initialization(monkeypatch):
         def exception(self, *args, **kwargs):
             pass
 
+    class FakeAIClient:
+
+        def __init__(self, settings):
+            self.settings = settings
+            self.is_initialized = False
+            self.is_closed = False
+            self.active_provider_name = None
+
+        def initialize(self):
+            self.is_initialized = True
+            self.active_provider_name = "mock"
+            return True
+
+        def close(self):
+            self.is_closed = True
+            self.is_initialized = False
+
     monkeypatch.setattr(
         assistant_module,
         "load_settings",
@@ -47,12 +66,25 @@ def mock_successful_initialization(monkeypatch):
         lambda level: FakeLogger()
     )
 
+    monkeypatch.setattr(
+        assistant_module,
+        "AIClient",
+        FakeAIClient
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "close_logger",
+        lambda logger: None
+    )
+
 
 def test_assistant_initial_state(assistant):
 
     assert assistant.state == AssistantState.CREATED
     assert assistant.is_initialized is False
     assert assistant.is_running is False
+    assert assistant.ai_client is None
 
 
 def test_successful_initialization(
@@ -68,6 +100,9 @@ def test_successful_initialization(
     assert assistant.is_running is True
     assert assistant.settings is not None
     assert assistant.logger is not None
+    assert assistant.ai_client is not None
+    assert assistant.ai_client.is_initialized is True
+    assert assistant.ai_client.active_provider_name == "mock"
 
 
 def test_duplicate_initialization(
@@ -98,23 +133,28 @@ def test_initialization_failure(assistant, monkeypatch):
     assert assistant.state == AssistantState.FAILED
     assert assistant.is_initialized is False
     assert assistant.is_running is False
+    assert assistant.ai_client is None
 
 
 def test_logger_initialization_failure(assistant, monkeypatch):
 
+    fake_settings = {
+        "assistant_name": "NOVA",
+        "owner_name": "User",
+        "mode": "development",
+        "voice_enabled": False,
+        "memory_enabled": False,
+        "auto_git_enabled": False,
+        "notifications_enabled": True,
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
+    }
+
     monkeypatch.setattr(
         assistant_module,
         "load_settings",
-        lambda: {
-            "assistant_name": "NOVA",
-            "owner_name": "User",
-            "mode": "development",
-            "voice_enabled": False,
-            "memory_enabled": False,
-            "auto_git_enabled": False,
-            "notifications_enabled": True,
-            "log_level": "INFO"
-        }
+        lambda: fake_settings
     )
 
     monkeypatch.setattr(
@@ -131,6 +171,7 @@ def test_logger_initialization_failure(assistant, monkeypatch):
     assert assistant.state == AssistantState.FAILED
     assert assistant.logger is None
     assert assistant.is_initialized is False
+    assert assistant.ai_client is None
 
 
 def test_unexpected_error_after_logger_initialization(
@@ -157,7 +198,9 @@ def test_unexpected_error_after_logger_initialization(
         "memory_enabled": False,
         "auto_git_enabled": False,
         "notifications_enabled": True,
-        "log_level": "INFO"
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
     }
 
     monkeypatch.setattr(
@@ -172,12 +215,27 @@ def test_unexpected_error_after_logger_initialization(
         lambda level: fake_logger
     )
 
+    monkeypatch.setattr(
+        assistant_module,
+        "AIClient",
+        lambda settings: pytest.fail(
+            "AI Client should not initialize after logger failure."
+        )
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "close_logger",
+        lambda logger: None
+    )
+
     result = assistant.initialize()
 
     assert result is False
     assert assistant.state == AssistantState.FAILED
     assert assistant.logger is fake_logger
     assert fake_logger.exception_called is True
+    assert assistant.ai_client is None
 
 
 def test_initialization_interrupted(assistant, monkeypatch):
@@ -197,6 +255,7 @@ def test_initialization_interrupted(assistant, monkeypatch):
     assert assistant.state == AssistantState.CANCELLED
     assert assistant.is_initialized is False
     assert assistant.is_running is False
+    assert assistant.ai_client is None
 
 
 def test_shutdown(
@@ -211,6 +270,7 @@ def test_shutdown(
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.is_initialized is False
     assert assistant.is_running is False
+    assert assistant.ai_client is None
 
 
 def test_shutdown_before_initialization(assistant):
@@ -230,6 +290,7 @@ def test_repeated_shutdown(
     assistant.shutdown()
 
     assert assistant.state == AssistantState.SHUTDOWN
+    assert assistant.ai_client is None
 
 
 def test_shutdown_when_logger_fails(
@@ -254,3 +315,4 @@ def test_shutdown_when_logger_fails(
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.is_initialized is False
     assert assistant.is_running is False
+    assert assistant.ai_client is None

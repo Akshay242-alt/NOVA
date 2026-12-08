@@ -7,6 +7,7 @@ from enum import Enum, auto
 
 from config_loader import load_settings
 from core.logger import setup_logger, close_logger
+from ai.ai_client import AIClient
 from memory.database import initialize_database
 from memory.memory_manager import MemoryManager
 from privacy.permissions import PermissionManager
@@ -33,6 +34,8 @@ class NOVAAssistant:
 
         self.settings = None
         self.logger = None
+
+        self.ai_client = None
 
         self.permission_manager = None
         self.memory_manager = None
@@ -84,6 +87,15 @@ class NOVAAssistant:
             self.logger.info(
                 "Operating system: %s",
                 platform.platform()
+            )
+
+            # Initialize the AI Client.
+            self.ai_client = AIClient(self.settings)
+            self.ai_client.initialize()
+
+            self.logger.info(
+                "AI Client initialized with provider: %s",
+                self.ai_client.active_provider_name
             )
 
             # Initialize the persistent memory database.
@@ -148,8 +160,19 @@ class NOVAAssistant:
                 )
 
             finally:
+                # Release partially initialized components.
                 self.memory_manager = None
                 self.permission_manager = None
+
+                if self.ai_client is not None:
+                    try:
+                        self.ai_client.close()
+                    except Exception:
+                        logging.exception(
+                            "Could not close AI Client after interruption."
+                        )
+                    finally:
+                        self.ai_client = None
 
                 try:
                     close_logger(self.logger)
@@ -183,6 +206,16 @@ class NOVAAssistant:
             self.memory_manager = None
             self.permission_manager = None
 
+            if self.ai_client is not None:
+                try:
+                    self.ai_client.close()
+                except Exception:
+                    logging.exception(
+                        "Could not close AI Client after startup failure."
+                    )
+                finally:
+                    self.ai_client = None
+
             try:
                 close_logger(self.logger)
             except Exception:
@@ -213,6 +246,17 @@ class NOVAAssistant:
             )
 
         finally:
+            # Close the active AI provider.
+            if self.ai_client is not None:
+                try:
+                    self.ai_client.close()
+                except Exception:
+                    logging.exception(
+                        "NOVA encountered an error while closing AI Client."
+                    )
+                finally:
+                    self.ai_client = None
+
             # Discard temporary memory proposals and permissions.
             self.memory_manager = None
             self.permission_manager = None

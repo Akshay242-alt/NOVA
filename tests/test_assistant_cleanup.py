@@ -16,7 +16,9 @@ def fake_settings():
         "memory_enabled": False,
         "auto_git_enabled": False,
         "notifications_enabled": True,
-        "log_level": "INFO"
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
     }
 
 
@@ -37,9 +39,37 @@ class FakeLogger:
         pass
 
 
+@pytest.fixture
+def mock_ai_client(monkeypatch):
+
+    class FakeAIClient:
+
+        def __init__(self, settings):
+            self.settings = settings
+            self.is_initialized = False
+            self.is_closed = False
+            self.active_provider_name = None
+
+        def initialize(self):
+            self.is_initialized = True
+            self.active_provider_name = "mock"
+            return True
+
+        def close(self):
+            self.is_closed = True
+            self.is_initialized = False
+
+    monkeypatch.setattr(
+        assistant_module,
+        "AIClient",
+        FakeAIClient
+    )
+
+
 def test_shutdown_calls_close_logger(
     monkeypatch,
-    fake_settings
+    fake_settings,
+    mock_ai_client
 ):
 
     fake_logger = FakeLogger()
@@ -70,12 +100,14 @@ def test_shutdown_calls_close_logger(
     assistant.shutdown()
 
     assert assistant.state == AssistantState.SHUTDOWN
+    assert assistant.ai_client is None
     assert cleanup_calls == [fake_logger]
 
 
 def test_interrupted_initialization_closes_logger(
     monkeypatch,
-    fake_settings
+    fake_settings,
+    mock_ai_client
 ):
 
     fake_logger = FakeLogger(interrupt_on_info=True)
@@ -105,12 +137,14 @@ def test_interrupted_initialization_closes_logger(
         assistant.initialize()
 
     assert assistant.state == AssistantState.CANCELLED
+    assert assistant.ai_client is None
     assert cleanup_calls == [fake_logger]
 
 
 def test_startup_failure_closes_logger(
     monkeypatch,
-    fake_settings
+    fake_settings,
+    mock_ai_client
 ):
 
     fake_logger = FakeLogger()
@@ -149,4 +183,5 @@ def test_startup_failure_closes_logger(
 
     assert result is False
     assert assistant.state == AssistantState.FAILED
+    assert assistant.ai_client is None
     assert cleanup_calls == [fake_logger]

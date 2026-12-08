@@ -19,7 +19,9 @@ def assistant(monkeypatch):
         "memory_enabled": False,
         "auto_git_enabled": False,
         "notifications_enabled": True,
-        "log_level": "INFO"
+        "log_level": "INFO",
+        "ai_provider": "mock",
+        "ai_model": "gpt-4.1-mini"
     }
 
     class FakeLogger:
@@ -33,6 +35,23 @@ def assistant(monkeypatch):
         def exception(self, *args, **kwargs):
             pass
 
+    class FakeAIClient:
+
+        def __init__(self, settings):
+            self.settings = settings
+            self.is_initialized = False
+            self.is_closed = False
+            self.active_provider_name = None
+
+        def initialize(self):
+            self.is_initialized = True
+            self.active_provider_name = "mock"
+            return True
+
+        def close(self):
+            self.is_closed = True
+            self.is_initialized = False
+
     monkeypatch.setattr(
         assistant_module,
         "load_settings",
@@ -43,6 +62,12 @@ def assistant(monkeypatch):
         assistant_module,
         "setup_logger",
         lambda level: FakeLogger()
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "AIClient",
+        FakeAIClient
     )
 
     monkeypatch.setattr(
@@ -110,6 +135,7 @@ def test_database_initialization_failure_prevents_startup(
     assert assistant.state == AssistantState.FAILED
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
+    assert assistant.ai_client is None
 
 
 def test_pending_suggestions_are_discarded_on_shutdown(assistant):
@@ -132,6 +158,7 @@ def test_pending_suggestions_are_discarded_on_shutdown(assistant):
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
+    assert assistant.ai_client is None
 
 
 def test_shutdown_releases_memory_components(assistant):
@@ -142,6 +169,7 @@ def test_shutdown_releases_memory_components(assistant):
 
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
+    assert assistant.ai_client is None
     assert assistant.state == AssistantState.SHUTDOWN
 
 
@@ -163,3 +191,4 @@ def test_startup_failure_does_not_leave_memory_components(
 
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
+    assert assistant.ai_client is None

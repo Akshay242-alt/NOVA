@@ -1,10 +1,13 @@
+
 {
-"assistant_name": "NOVA",
-"owner_name": "User",
-"mode": "development",
-"voice_enabled": false,
-"memory_enabled": false,
-"auto_git_enabled": false,
-"notifications_enabled": true,
-"log_level": "INFO"
+    "assistant_name": "NOVA",
+    "owner_name": "User",
+    "mode": "development",
+    "voice_enabled": false,
+    "memory_enabled": false,
+    "auto_git_enabled": false,
+    "notifications_enabled": true,
+    "log_level": "INFO",
+    "ai_provider": "mock",
+    "ai_model": "gpt-4.1-mini"
 }
