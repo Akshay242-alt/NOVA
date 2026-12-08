@@ -8,6 +8,7 @@ from enum import Enum, auto
 from config_loader import load_settings
 from core.logger import setup_logger, close_logger
 from ai.ai_client import AIClient
+from ai.conversation_engine import ConversationEngine
 from memory.database import initialize_database
 from memory.memory_manager import MemoryManager
 from privacy.permissions import PermissionManager
@@ -36,6 +37,7 @@ class NOVAAssistant:
         self.logger = None
 
         self.ai_client = None
+        self.conversation_engine = None
 
         self.permission_manager = None
         self.memory_manager = None
@@ -54,6 +56,40 @@ class NOVAAssistant:
         """Compatibility property for existing application code."""
 
         return self.is_initialized
+
+    def _close_conversation_engine(self):
+        """Close the Conversation Engine without closing the AI Client."""
+
+        if self.conversation_engine is None:
+            return
+
+        engine = self.conversation_engine
+        self.conversation_engine = None
+
+        try:
+            engine.close()
+
+        except Exception:
+            logging.exception(
+                "Could not close Conversation Engine."
+            )
+
+    def _close_ai_client(self):
+        """Close the AI Client and release its provider."""
+
+        if self.ai_client is None:
+            return
+
+        client = self.ai_client
+        self.ai_client = None
+
+        try:
+            client.close()
+
+        except Exception:
+            logging.exception(
+                "Could not close AI Client."
+            )
 
     def initialize(self):
         """Load configuration and initialize NOVA."""
@@ -96,6 +132,15 @@ class NOVAAssistant:
             self.logger.info(
                 "AI Client initialized with provider: %s",
                 self.ai_client.active_provider_name
+            )
+
+            # Initialize the Conversation Engine.
+            self.conversation_engine = ConversationEngine(
+                self.ai_client
+            )
+
+            self.logger.info(
+                "Conversation Engine initialized."
             )
 
             # Initialize the persistent memory database.
@@ -161,18 +206,11 @@ class NOVAAssistant:
 
             finally:
                 # Release partially initialized components.
+                self._close_conversation_engine()
+                self._close_ai_client()
+
                 self.memory_manager = None
                 self.permission_manager = None
-
-                if self.ai_client is not None:
-                    try:
-                        self.ai_client.close()
-                    except Exception:
-                        logging.exception(
-                            "Could not close AI Client after interruption."
-                        )
-                    finally:
-                        self.ai_client = None
 
                 try:
                     close_logger(self.logger)
@@ -203,18 +241,11 @@ class NOVAAssistant:
                 )
 
             # Release partially initialized components.
+            self._close_conversation_engine()
+            self._close_ai_client()
+
             self.memory_manager = None
             self.permission_manager = None
-
-            if self.ai_client is not None:
-                try:
-                    self.ai_client.close()
-                except Exception:
-                    logging.exception(
-                        "Could not close AI Client after startup failure."
-                    )
-                finally:
-                    self.ai_client = None
 
             try:
                 close_logger(self.logger)
@@ -246,16 +277,11 @@ class NOVAAssistant:
             )
 
         finally:
-            # Close the active AI provider.
-            if self.ai_client is not None:
-                try:
-                    self.ai_client.close()
-                except Exception:
-                    logging.exception(
-                        "NOVA encountered an error while closing AI Client."
-                    )
-                finally:
-                    self.ai_client = None
+            # Close the Conversation Engine first.
+            self._close_conversation_engine()
+
+            # Then close the AI Client and active provider.
+            self._close_ai_client()
 
             # Discard temporary memory proposals and permissions.
             self.memory_manager = None

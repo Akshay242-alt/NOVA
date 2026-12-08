@@ -38,6 +38,7 @@ class FakeLogger:
 class FakeAIClient:
 
     instances = []
+    cleanup_order = []
 
     def __init__(self, settings):
 
@@ -65,11 +66,40 @@ class FakeAIClient:
         self.is_closed = True
         self.is_initialized = False
 
+        FakeAIClient.cleanup_order.append("ai_client")
+
+
+class FakeConversationEngine:
+
+    instances = []
+    cleanup_order = []
+
+    def __init__(self, ai_client):
+
+        self.ai_client = ai_client
+        self.is_closed = False
+        self.close_called = False
+
+        FakeConversationEngine.instances.append(self)
+
+    def close(self):
+
+        self.close_called = True
+        self.is_closed = True
+
+        FakeConversationEngine.cleanup_order.append(
+            "conversation_engine"
+        )
+
 
 @pytest.fixture
 def configured_assistant(monkeypatch, fake_settings):
 
     FakeAIClient.instances.clear()
+    FakeAIClient.cleanup_order.clear()
+
+    FakeConversationEngine.instances.clear()
+    FakeConversationEngine.cleanup_order.clear()
 
     monkeypatch.setattr(
         assistant_module,
@@ -97,6 +127,12 @@ def configured_assistant(monkeypatch, fake_settings):
 
     monkeypatch.setattr(
         assistant_module,
+        "ConversationEngine",
+        FakeConversationEngine
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
         "initialize_database",
         lambda: "test-memory.db"
     )
@@ -118,7 +154,32 @@ def test_ai_client_is_created_during_startup(configured_assistant):
     assert configured_assistant.ai_client is ai_client
 
 
-def test_ai_client_initializes_before_memory_database(
+def test_conversation_engine_is_created_during_startup(
+    configured_assistant
+):
+
+    assert configured_assistant.initialize() is True
+
+    assert len(FakeConversationEngine.instances) == 1
+
+    engine = FakeConversationEngine.instances[0]
+
+    assert configured_assistant.conversation_engine is engine
+    assert engine.is_closed is False
+
+
+def test_conversation_engine_receives_ai_client(
+    configured_assistant
+):
+
+    assert configured_assistant.initialize() is True
+
+    engine = configured_assistant.conversation_engine
+
+    assert engine.ai_client is configured_assistant.ai_client
+
+
+def test_conversation_engine_initializes_after_ai_client(
     configured_assistant,
     monkeypatch
 ):
@@ -131,6 +192,54 @@ def test_ai_client_initializes_before_memory_database(
 
             initialization_order.append("ai")
             return super().initialize()
+
+    class TrackingConversationEngine(FakeConversationEngine):
+
+        def __init__(self, ai_client):
+
+            initialization_order.append("conversation")
+            super().__init__(ai_client)
+
+    monkeypatch.setattr(
+        assistant_module,
+        "AIClient",
+        TrackingAIClient
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "ConversationEngine",
+        TrackingConversationEngine
+    )
+
+    assert configured_assistant.initialize() is True
+
+    assert initialization_order == [
+        "ai",
+        "conversation"
+    ]
+
+
+def test_conversation_engine_initializes_before_memory_database(
+    configured_assistant,
+    monkeypatch
+):
+
+    initialization_order = []
+
+    class TrackingAIClient(FakeAIClient):
+
+        def initialize(self):
+
+            initialization_order.append("ai")
+            return super().initialize()
+
+    class TrackingConversationEngine(FakeConversationEngine):
+
+        def __init__(self, ai_client):
+
+            initialization_order.append("conversation")
+            super().__init__(ai_client)
 
     def initialize_database():
 
@@ -145,6 +254,12 @@ def test_ai_client_initializes_before_memory_database(
 
     monkeypatch.setattr(
         assistant_module,
+        "ConversationEngine",
+        TrackingConversationEngine
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
         "initialize_database",
         initialize_database
     )
@@ -153,6 +268,7 @@ def test_ai_client_initializes_before_memory_database(
 
     assert initialization_order == [
         "ai",
+        "conversation",
         "database"
     ]
 
@@ -168,6 +284,40 @@ def test_ai_client_is_closed_during_shutdown(configured_assistant):
     assert ai_client.close_called is True
     assert ai_client.is_closed is True
     assert configured_assistant.ai_client is None
+
+
+def test_conversation_engine_is_closed_during_shutdown(
+    configured_assistant
+):
+
+    assert configured_assistant.initialize() is True
+
+    engine = configured_assistant.conversation_engine
+
+    configured_assistant.shutdown()
+
+    assert engine.close_called is True
+    assert engine.is_closed is True
+    assert configured_assistant.conversation_engine is None
+
+
+def test_conversation_engine_closes_before_ai_client(
+    configured_assistant
+):
+
+    assert configured_assistant.initialize() is True
+
+    shared_cleanup_order = []
+
+    FakeConversationEngine.cleanup_order = shared_cleanup_order
+    FakeAIClient.cleanup_order = shared_cleanup_order
+
+    configured_assistant.shutdown()
+
+    assert shared_cleanup_order == [
+        "conversation_engine",
+        "ai_client"
+    ]
 
 
 def test_ai_initialization_failure_prevents_startup(
@@ -196,6 +346,7 @@ def test_ai_initialization_failure_prevents_startup(
     assert configured_assistant.state == AssistantState.FAILED
     assert configured_assistant.is_initialized is False
     assert configured_assistant.ai_client is None
+    assert configured_assistant.conversation_engine is None
 
 
 def test_ai_client_is_closed_when_memory_initialization_fails(
@@ -220,10 +371,14 @@ def test_ai_client_is_closed_when_memory_initialization_fails(
     assert len(FakeAIClient.instances) == 1
 
     ai_client = FakeAIClient.instances[0]
+    engine = FakeConversationEngine.instances[0]
 
     assert ai_client.initialize_called is True
     assert ai_client.close_called is True
+    assert engine.close_called is True
+
     assert configured_assistant.ai_client is None
+    assert configured_assistant.conversation_engine is None
 
 
 def test_ai_client_is_closed_when_startup_is_interrupted(
@@ -256,6 +411,38 @@ def test_ai_client_is_closed_when_startup_is_interrupted(
 
     assert ai_client.close_called is True
     assert configured_assistant.ai_client is None
+    assert configured_assistant.conversation_engine is None
+
+
+def test_conversation_engine_is_closed_when_startup_is_interrupted(
+    configured_assistant,
+    monkeypatch
+):
+
+    class InterruptingConversationEngine(FakeConversationEngine):
+
+        def __init__(self, ai_client):
+
+            super().__init__(ai_client)
+
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(
+        assistant_module,
+        "ConversationEngine",
+        InterruptingConversationEngine
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        configured_assistant.initialize()
+
+    assert configured_assistant.state == AssistantState.CANCELLED
+
+    assert len(FakeAIClient.instances) == 1
+    assert FakeAIClient.instances[0].close_called is True
+
+    assert configured_assistant.ai_client is None
+    assert configured_assistant.conversation_engine is None
 
 
 def test_shutdown_continues_when_ai_client_close_fails(
@@ -280,6 +467,7 @@ def test_shutdown_continues_when_ai_client_close_fails(
     configured_assistant.shutdown()
 
     assert configured_assistant.ai_client is None
+    assert configured_assistant.conversation_engine is None
     assert configured_assistant.memory_manager is None
     assert configured_assistant.permission_manager is None
     assert configured_assistant.state == AssistantState.SHUTDOWN

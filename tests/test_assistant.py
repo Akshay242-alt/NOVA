@@ -54,6 +54,15 @@ def mock_successful_initialization(monkeypatch):
             self.is_closed = True
             self.is_initialized = False
 
+    class FakeConversationEngine:
+
+        def __init__(self, ai_client):
+            self.ai_client = ai_client
+            self.is_closed = False
+
+        def close(self):
+            self.is_closed = True
+
     monkeypatch.setattr(
         assistant_module,
         "load_settings",
@@ -74,6 +83,18 @@ def mock_successful_initialization(monkeypatch):
 
     monkeypatch.setattr(
         assistant_module,
+        "ConversationEngine",
+        FakeConversationEngine
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "initialize_database",
+        lambda: "test-memory.db"
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
         "close_logger",
         lambda logger: None
     )
@@ -85,6 +106,7 @@ def test_assistant_initial_state(assistant):
     assert assistant.is_initialized is False
     assert assistant.is_running is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_successful_initialization(
@@ -100,9 +122,14 @@ def test_successful_initialization(
     assert assistant.is_running is True
     assert assistant.settings is not None
     assert assistant.logger is not None
+
     assert assistant.ai_client is not None
     assert assistant.ai_client.is_initialized is True
     assert assistant.ai_client.active_provider_name == "mock"
+
+    assert assistant.conversation_engine is not None
+    assert assistant.conversation_engine.ai_client is assistant.ai_client
+    assert assistant.conversation_engine.is_closed is False
 
 
 def test_duplicate_initialization(
@@ -134,6 +161,7 @@ def test_initialization_failure(assistant, monkeypatch):
     assert assistant.is_initialized is False
     assert assistant.is_running is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_logger_initialization_failure(assistant, monkeypatch):
@@ -172,6 +200,7 @@ def test_logger_initialization_failure(assistant, monkeypatch):
     assert assistant.logger is None
     assert assistant.is_initialized is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_unexpected_error_after_logger_initialization(
@@ -236,6 +265,7 @@ def test_unexpected_error_after_logger_initialization(
     assert assistant.logger is fake_logger
     assert fake_logger.exception_called is True
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_initialization_interrupted(assistant, monkeypatch):
@@ -256,6 +286,7 @@ def test_initialization_interrupted(assistant, monkeypatch):
     assert assistant.is_initialized is False
     assert assistant.is_running is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_shutdown(
@@ -265,12 +296,16 @@ def test_shutdown(
 
     assistant.initialize()
 
+    engine = assistant.conversation_engine
+
     assistant.shutdown()
 
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.is_initialized is False
     assert assistant.is_running is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
+    assert engine.is_closed is True
 
 
 def test_shutdown_before_initialization(assistant):
@@ -291,6 +326,7 @@ def test_repeated_shutdown(
 
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_shutdown_when_logger_fails(
@@ -316,3 +352,4 @@ def test_shutdown_when_logger_fails(
     assert assistant.is_initialized is False
     assert assistant.is_running is False
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None

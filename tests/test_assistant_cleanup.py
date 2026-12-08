@@ -39,6 +39,18 @@ class FakeLogger:
         pass
 
 
+class FakeConversationEngine:
+
+    def __init__(self, ai_client):
+        self.ai_client = ai_client
+        self.is_closed = False
+        self.close_called = False
+
+    def close(self):
+        self.close_called = True
+        self.is_closed = True
+
+
 @pytest.fixture
 def mock_ai_client(monkeypatch):
 
@@ -63,6 +75,12 @@ def mock_ai_client(monkeypatch):
         assistant_module,
         "AIClient",
         FakeAIClient
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "ConversationEngine",
+        FakeConversationEngine
     )
 
 
@@ -101,6 +119,7 @@ def test_shutdown_calls_close_logger(
 
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
     assert cleanup_calls == [fake_logger]
 
 
@@ -138,6 +157,7 @@ def test_interrupted_initialization_closes_logger(
 
     assert assistant.state == AssistantState.CANCELLED
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
     assert cleanup_calls == [fake_logger]
 
 
@@ -184,4 +204,5 @@ def test_startup_failure_closes_logger(
     assert result is False
     assert assistant.state == AssistantState.FAILED
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
     assert cleanup_calls == [fake_logger]

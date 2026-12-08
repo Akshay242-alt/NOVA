@@ -52,6 +52,15 @@ def assistant(monkeypatch):
             self.is_closed = True
             self.is_initialized = False
 
+    class FakeConversationEngine:
+
+        def __init__(self, ai_client):
+            self.ai_client = ai_client
+            self.is_closed = False
+
+        def close(self):
+            self.is_closed = True
+
     monkeypatch.setattr(
         assistant_module,
         "load_settings",
@@ -68,6 +77,12 @@ def assistant(monkeypatch):
         assistant_module,
         "AIClient",
         FakeAIClient
+    )
+
+    monkeypatch.setattr(
+        assistant_module,
+        "ConversationEngine",
+        FakeConversationEngine
     )
 
     monkeypatch.setattr(
@@ -92,6 +107,9 @@ def test_memory_components_are_created_during_startup(assistant):
         assistant.memory_manager,
         MemoryManager
     )
+
+    assert assistant.conversation_engine is not None
+    assert assistant.conversation_engine.is_closed is False
 
 
 def test_memory_manager_uses_assistants_permissions(assistant):
@@ -136,6 +154,7 @@ def test_database_initialization_failure_prevents_startup(
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
 
 
 def test_pending_suggestions_are_discarded_on_shutdown(assistant):
@@ -153,23 +172,31 @@ def test_pending_suggestions_are_discarded_on_shutdown(assistant):
     assert suggestion_id
     assert len(assistant.memory_manager._pending_suggestions) == 1
 
+    engine = assistant.conversation_engine
+
     assistant.shutdown()
 
     assert assistant.state == AssistantState.SHUTDOWN
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
+    assert engine.is_closed is True
 
 
 def test_shutdown_releases_memory_components(assistant):
 
     assistant.initialize()
 
+    engine = assistant.conversation_engine
+
     assistant.shutdown()
 
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
+    assert engine.is_closed is True
     assert assistant.state == AssistantState.SHUTDOWN
 
 
@@ -192,3 +219,4 @@ def test_startup_failure_does_not_leave_memory_components(
     assert assistant.memory_manager is None
     assert assistant.permission_manager is None
     assert assistant.ai_client is None
+    assert assistant.conversation_engine is None
