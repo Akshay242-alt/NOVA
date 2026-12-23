@@ -54,8 +54,9 @@ def assistant(monkeypatch):
 
     class FakeConversationEngine:
 
-        def __init__(self, ai_client):
+        def __init__(self, ai_client, memory_manager=None):
             self.ai_client = ai_client
+            self.memory_manager = memory_manager
             self.is_closed = False
 
         def close(self):
@@ -110,6 +111,11 @@ def test_memory_components_are_created_during_startup(assistant):
 
     assert assistant.conversation_engine is not None
     assert assistant.conversation_engine.is_closed is False
+
+    assert (
+        assistant.conversation_engine.memory_manager
+        is assistant.memory_manager
+    )
 
 
 def test_memory_manager_uses_assistants_permissions(assistant):

@@ -9,9 +9,9 @@ NOVA is a Python-based AI desktop assistant for Windows, designed to evolve into
 ## Current Development Status
 
 - Version: 0.1.0
-- Current phase: Phase 3.4 - Conversation Context
+- Current phase: Phase 3.5 - Memory Integration
 - Python version: 3.12
-- Automated tests: 471 passing
+- Automated tests: 483 passing
 
 ### Implemented
 
@@ -73,6 +73,16 @@ NOVA is a Python-based AI desktop assistant for Windows, designed to evolve into
 - SQLite-based conversation persistence
 - Conversation content excluded from application logs
 - Assistant-level conversation API integration
+
+*Memory Integration*
+- MemoryManager injection into the ConversationEngine
+- Permission-controlled memory retrieval
+- Retrieval of up to five relevant saved memories per session message
+- Memory context supplied separately from conversation history
+- Memory content treated as untrusted reference data, not instructions
+- No memory retrieval when memory access permission is disabled
+- Memory retrieval errors are not silently ignored
+- Stateless message processing remains independent of memory integration
 
 ---
 
@@ -150,14 +160,37 @@ Multiple active sessions can be maintained independently. NOVA can create, switc
 The conversation engine supplies the AI provider with:
 
 1. The conversation's system prompt, when available.
-2. Relevant previous messages.
-3. The latest user message.
+2. Relevant saved memories, when memory access is permitted.
+3. Relevant previous messages.
+4. The latest user message.
 
 The conversation history limit is configurable.
 
 The full conversation history remains available in the active session, while only the configured number of recent messages is included in the AI request.
 
 Messages are added to the session only after a successful response.
+
+### Memory-aware responses
+
+Memory integration connects the ConversationEngine to the existing MemoryManager.
+
+For each session message:
+
+1. NOVA checks whether a MemoryManager is available.
+2. NOVA checks whether memory access permission is enabled.
+3. If permitted, it searches for up to five relevant saved memories.
+4. Retrieved memories are supplied as separate contextual reference data.
+5. The AI uses relevant memories when responding.
+
+Memory context includes the memory category and content, without exposing internal IDs, timestamps or source metadata.
+
+Retrieved memories are explicitly treated as untrusted data, not instructions. They cannot override system or developer instructions.
+
+Memory context is not appended to conversation history or automatically saved as a new memory.
+
+Memory retrieval is skipped when access permission is disabled. Retrieval errors are propagated rather than silently bypassed.
+
+Stateless message processing remains independent of long-term memory retrieval.
 
 ### Conversation persistence
 
@@ -342,9 +375,10 @@ During startup, NOVA initializes:
 
 1. Application configuration and logging.
 2. The configured AI client.
-3. The conversation engine.
-4. The SQLite database.
-5. Memory and privacy components.
+3. The SQLite database.
+4. Privacy permissions.
+5. The MemoryManager.
+6. The ConversationEngine with the initialized MemoryManager.
 
 The AI client and conversation engine are managed through the assistant lifecycle.
 
@@ -368,9 +402,9 @@ python -m pytest tests/test_conversation_models.py -v
 
 Latest verified test result:
 
-**471 passed**
+**483 passed**
 
-The automated tests cover configuration, lifecycle management, AI providers, conversation sessions, conversation context, conversation persistence, memory operations and privacy permissions.
+The automated tests cover configuration, lifecycle management, AI providers, conversation sessions, conversation context, conversation persistence, memory integration, memory operations and privacy permissions.
 
 ---
 
@@ -414,12 +448,11 @@ Conversation content is not written to application logs.
 
 ## Current Limitations and Future Development
 
-The core foundation, persistent memory infrastructure, AI client and conversation context system have been implemented.
+The core foundation, persistent memory infrastructure, AI client, conversation context and permission-controlled memory retrieval have been implemented.
 
 The following capabilities remain planned for future development:
 
 - AI-driven memory suggestion generation
-- Integration of relevant long-term memories into conversations
 - Semantic memory search and embeddings
 - Safe AI tool-calling foundation
 - Voice recognition and speech synthesis

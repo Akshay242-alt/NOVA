@@ -1,4 +1,3 @@
-
 import logging
 import platform
 import time
@@ -271,15 +270,6 @@ class NOVAAssistant:
                 self.ai_client.active_provider_name
             )
 
-            # Initialize the Conversation Engine.
-            self.conversation_engine = ConversationEngine(
-                self.ai_client
-            )
-
-            self.logger.info(
-                "Conversation Engine initialized."
-            )
-
             # Initialize the persistent memory database.
             database_path = initialize_database()
 
@@ -292,13 +282,24 @@ class NOVAAssistant:
             # All permissions are disabled by default.
             self.permission_manager = PermissionManager()
 
-            # Create the memory manager using those permissions.
+            # Create the Memory Manager using those permissions.
             self.memory_manager = MemoryManager(
                 permissions=self.permission_manager
             )
 
             self.logger.info(
                 "Memory and privacy systems initialized."
+            )
+
+            # Initialize the Conversation Engine with the
+            # existing Memory Manager instance.
+            self.conversation_engine = ConversationEngine(
+                self.ai_client,
+                memory_manager=self.memory_manager
+            )
+
+            self.logger.info(
+                "Conversation Engine initialized."
             )
 
             self.logger.info("Configuration loaded successfully.")

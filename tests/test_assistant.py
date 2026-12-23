@@ -56,8 +56,9 @@ def mock_successful_initialization(monkeypatch):
 
     class FakeConversationEngine:
 
-        def __init__(self, ai_client):
+        def __init__(self, ai_client, memory_manager=None):
             self.ai_client = ai_client
+            self.memory_manager = memory_manager
             self.is_closed = False
 
         def close(self):
@@ -129,6 +130,7 @@ def test_successful_initialization(
 
     assert assistant.conversation_engine is not None
     assert assistant.conversation_engine.ai_client is assistant.ai_client
+    assert assistant.conversation_engine.memory_manager is assistant.memory_manager
     assert assistant.conversation_engine.is_closed is False
 
 

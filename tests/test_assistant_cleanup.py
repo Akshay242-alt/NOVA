@@ -41,8 +41,9 @@ class FakeLogger:
 
 class FakeConversationEngine:
 
-    def __init__(self, ai_client):
+    def __init__(self, ai_client, memory_manager=None):
         self.ai_client = ai_client
+        self.memory_manager = memory_manager
         self.is_closed = False
         self.close_called = False
 
