@@ -57,6 +57,139 @@ class NOVAAssistant:
 
         return self.is_initialized
 
+    def _require_conversation_engine(self):
+        """Return the engine only when NOVA is initialized."""
+
+        if (
+            not self.is_initialized
+            or self.conversation_engine is None
+        ):
+            raise RuntimeError(
+                "NOVA is not initialized. "
+                "Initialize NOVA before managing conversations."
+            )
+
+        return self.conversation_engine
+
+    # ---------------------------------------------------------
+    # Conversation Management
+    # ---------------------------------------------------------
+
+    def create_conversation(
+        self,
+        title="New conversation",
+        system_prompt=None
+    ):
+        """Create a new active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.create_session(
+            title=title,
+            system_prompt=system_prompt
+        )
+
+    def get_active_conversation(self):
+        """Return the currently active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.get_active_session()
+
+    def list_conversations(self):
+        """List all active in-memory conversations."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.list_sessions()
+
+    def switch_conversation(self, session_id):
+        """Switch to an existing active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.switch_session(session_id)
+
+    def close_conversation(self, session_id):
+        """Close an active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.close_session(session_id)
+
+    def send_message(
+        self,
+        user_message,
+        session_id=None,
+        **kwargs
+    ):
+        """Send a message using conversation context."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.process_session_message(
+            user_message,
+            session_id=session_id,
+            **kwargs
+        )
+
+    def clear_conversation(self, session_id=None):
+        """Clear messages from an active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.clear_session(session_id)
+
+    def rename_conversation(self, session_id, new_title):
+        """Rename an active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.rename_session(
+            session_id,
+            new_title
+        )
+
+    # ---------------------------------------------------------
+    # Saved Conversation Management
+    # ---------------------------------------------------------
+
+    def save_conversation(self, session_id=None):
+        """Explicitly save an active conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.save_session(session_id)
+
+    def restore_conversation(self, conversation_id):
+        """Restore a saved conversation into active memory."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.restore_saved_conversation(
+            conversation_id
+        )
+
+    def list_saved_conversations(self):
+        """List saved conversations without loading their content."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.list_saved_conversations()
+
+    def delete_saved_conversation(self, conversation_id):
+        """Explicitly delete a saved conversation."""
+
+        engine = self._require_conversation_engine()
+
+        return engine.delete_saved_conversation(
+            conversation_id
+        )
+
+    # ---------------------------------------------------------
+    # Resource Cleanup
+    # ---------------------------------------------------------
+
     def _close_conversation_engine(self):
         """Close the Conversation Engine without closing the AI Client."""
 
@@ -90,6 +223,10 @@ class NOVAAssistant:
             logging.exception(
                 "Could not close AI Client."
             )
+
+    # ---------------------------------------------------------
+    # Initialization
+    # ---------------------------------------------------------
 
     def initialize(self):
         """Load configuration and initialize NOVA."""
@@ -255,6 +392,10 @@ class NOVAAssistant:
                 )
 
             return False
+
+    # ---------------------------------------------------------
+    # Shutdown
+    # ---------------------------------------------------------
 
     def shutdown(self):
         """Safely shut down NOVA and release resources."""

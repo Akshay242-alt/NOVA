@@ -15,8 +15,10 @@ def get_connection():
     """Provide a safely managed SQLite database connection."""
 
     connection = sqlite3.connect(DB_PATH)
-
     connection.row_factory = sqlite3.Row
+
+    # Enable foreign-key enforcement for this connection.
+    connection.execute("PRAGMA foreign_keys = ON")
 
     try:
         yield connection
@@ -37,6 +39,7 @@ def initialize_database():
 
     with get_connection() as connection:
 
+        # Existing long-term memory table.
         connection.execute("""
             CREATE TABLE IF NOT EXISTS memories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,6 +70,54 @@ def initialize_database():
             CREATE INDEX IF NOT EXISTS
             idx_memories_category
             ON memories(category)
+        """)
+
+        # Explicitly saved conversation metadata.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+
+                title TEXT NOT NULL
+                    CHECK (length(trim(title)) > 0),
+
+                system_prompt TEXT,
+
+                created_at TEXT NOT NULL,
+
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        # Messages belonging to saved conversations.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS conversation_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                conversation_id TEXT NOT NULL,
+
+                message_index INTEGER NOT NULL
+                    CHECK (message_index >= 0),
+
+                role TEXT NOT NULL
+                    CHECK (role IN ('user', 'assistant')),
+
+                content TEXT NOT NULL
+                    CHECK (length(trim(content)) > 0),
+
+                timestamp TEXT NOT NULL,
+
+                UNIQUE (conversation_id, message_index),
+
+                FOREIGN KEY (conversation_id)
+                    REFERENCES conversations(id)
+                    ON DELETE CASCADE
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_conversation_messages_conversation_id
+            ON conversation_messages(conversation_id)
         """)
 
     return DB_PATH

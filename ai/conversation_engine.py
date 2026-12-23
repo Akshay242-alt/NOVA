@@ -1,31 +1,427 @@
 
 import logging
+import uuid
 from typing import Any
 
 from ai.ai_client import AIClient
+import ai.conversation_storage as conversation_storage
+from ai.conversation_models import (
+    ConversationMessage,
+    ConversationSession,
+)
 
 
 logger = logging.getLogger(__name__)
 
 
 class ConversationEngine:
-    """Process user messages and generate AI responses."""
+    """Manage NOVA conversations and generate AI responses."""
 
-    def __init__(self, ai_client: AIClient):
+    def __init__(
+        self,
+        ai_client: AIClient,
+        max_history_messages: int = 20,
+    ):
         """Initialize the Conversation Engine."""
 
         if ai_client is None:
-            raise ValueError(
-                "An AI Client is required."
-            )
+            raise ValueError("An AI Client is required.")
 
         if not isinstance(ai_client, AIClient):
             raise TypeError(
                 "ai_client must be an AIClient instance."
             )
 
+        if type(max_history_messages) is not int:
+            raise TypeError(
+                "Maximum history messages must be an integer."
+            )
+
+        if max_history_messages <= 0:
+            raise ValueError(
+                "Maximum history messages must be positive."
+            )
+
+        if max_history_messages % 2 != 0:
+            raise ValueError(
+                "Maximum history messages must be an even number."
+            )
+
         self.ai_client = ai_client
+        self.max_history_messages = max_history_messages
         self.is_closed = False
+
+        # Active conversations remain in memory only.
+        self._sessions: dict[str, ConversationSession] = {}
+
+        # ID of the currently selected conversation.
+        self._active_session_id: str | None = None
+
+    def _ensure_open(self) -> None:
+        """Ensure the Conversation Engine is operational."""
+
+        if self.is_closed:
+            raise RuntimeError(
+                "Conversation Engine is closed."
+            )
+
+    @staticmethod
+    def _validate_session_id(session_id: str) -> str:
+        """Validate and normalize a conversation session ID."""
+
+        if not isinstance(session_id, str):
+            raise TypeError("Session ID must be a string.")
+
+        session_id = session_id.strip()
+
+        if not session_id:
+            raise ValueError("Session ID cannot be empty.")
+
+        return session_id
+
+    def create_session(
+        self,
+        title: str = "New conversation",
+        system_prompt: str | None = None
+    ) -> ConversationSession:
+        """Create a new independent conversation session."""
+
+        self._ensure_open()
+
+        if not isinstance(title, str):
+            raise TypeError(
+                "Conversation title must be a string."
+            )
+
+        title = title.strip()
+
+        if not title:
+            raise ValueError(
+                "Conversation title cannot be empty."
+            )
+
+        if system_prompt is not None:
+            if not isinstance(system_prompt, str):
+                raise TypeError(
+                    "System prompt must be a string."
+                )
+
+            system_prompt = system_prompt.strip()
+
+            if not system_prompt:
+                raise ValueError(
+                    "System prompt cannot be empty."
+                )
+
+        session = ConversationSession(
+            session_id=str(uuid.uuid4()),
+            title=title,
+            system_prompt=system_prompt
+        )
+
+        self._sessions[session.session_id] = session
+        self._active_session_id = session.session_id
+
+        logger.info("Conversation session created.")
+
+        return session
+
+    def get_session(
+        self,
+        session_id: str
+    ) -> ConversationSession | None:
+        """Retrieve an active session by its ID."""
+
+        self._ensure_open()
+        session_id = self._validate_session_id(session_id)
+
+        return self._sessions.get(session_id)
+
+    def switch_session(
+        self,
+        session_id: str
+    ) -> ConversationSession:
+        """Switch the active conversation session."""
+
+        self._ensure_open()
+        session_id = self._validate_session_id(session_id)
+
+        session = self._sessions.get(session_id)
+
+        if session is None:
+            raise KeyError(
+                f"Conversation session not found: {session_id}"
+            )
+
+        self._active_session_id = session_id
+
+        logger.info("Active conversation session switched.")
+
+        return session
+
+    def get_active_session(
+        self
+    ) -> ConversationSession | None:
+        """Return the currently active conversation."""
+
+        self._ensure_open()
+
+        if self._active_session_id is None:
+            return None
+
+        return self._sessions.get(self._active_session_id)
+
+    def list_sessions(self) -> list[ConversationSession]:
+        """Return all active in-memory conversation sessions."""
+
+        self._ensure_open()
+
+        return list(self._sessions.values())
+
+    def close_session(self, session_id: str) -> bool:
+        """
+        Remove an active session from memory.
+
+        This operation does not save the conversation.
+        """
+
+        self._ensure_open()
+        session_id = self._validate_session_id(session_id)
+
+        session = self._sessions.pop(session_id, None)
+
+        if session is None:
+            return False
+
+        if self._active_session_id == session_id:
+            self._active_session_id = next(
+                reversed(self._sessions),
+                None
+            )
+
+        logger.info("Conversation session closed.")
+
+        return True
+
+    # ---------------------------------------------------------
+    # History Management
+    # ---------------------------------------------------------
+
+    def clear_session(
+        self,
+        session_id: str | None = None
+    ) -> ConversationSession:
+        """
+        Clear messages from an active session.
+
+        The session itself is retained. If it was previously
+        saved, its database copy remains unchanged until saved
+        explicitly again.
+        """
+
+        self._ensure_open()
+
+        if session_id is None:
+            session = self.get_active_session()
+
+            if session is None:
+                raise RuntimeError(
+                    "No active conversation session exists."
+                )
+        else:
+            session_id = self._validate_session_id(session_id)
+            session = self._sessions.get(session_id)
+
+            if session is None:
+                raise KeyError(
+                    f"Conversation session not found: {session_id}"
+                )
+
+        session.messages.clear()
+        session.updated_at = session.current_timestamp()
+
+        logger.info("Conversation session history cleared.")
+
+        return session
+
+    def rename_session(
+        self,
+        session_id: str,
+        new_title: str
+    ) -> ConversationSession:
+        """Rename an active conversation session."""
+
+        self._ensure_open()
+        session_id = self._validate_session_id(session_id)
+
+        if not isinstance(new_title, str):
+            raise TypeError(
+                "Conversation title must be a string."
+            )
+
+        new_title = new_title.strip()
+
+        if not new_title:
+            raise ValueError(
+                "Conversation title cannot be empty."
+            )
+
+        session = self._sessions.get(session_id)
+
+        if session is None:
+            raise KeyError(
+                f"Conversation session not found: {session_id}"
+            )
+
+        session.title = new_title
+        session.updated_at = session.current_timestamp()
+
+        logger.info("Conversation session renamed.")
+
+        return session
+
+    # ---------------------------------------------------------
+    # Explicit Conversation Persistence
+    # ---------------------------------------------------------
+
+    def save_session(
+        self,
+        session_id: str | None = None
+    ) -> ConversationSession:
+        """
+        Explicitly save an active session to SQLite.
+
+        No automatic saving takes place.
+        """
+
+        self._ensure_open()
+
+        if session_id is None:
+            session = self.get_active_session()
+
+            if session is None:
+                raise RuntimeError(
+                    "No active conversation session exists."
+                )
+        else:
+            session_id = self._validate_session_id(session_id)
+            session = self._sessions.get(session_id)
+
+            if session is None:
+                raise KeyError(
+                    f"Conversation session not found: {session_id}"
+                )
+
+        conversation_storage.save_conversation(session)
+
+        logger.info("Conversation session explicitly saved.")
+
+        return session
+
+    def restore_saved_conversation(
+        self,
+        conversation_id: str
+    ) -> ConversationSession:
+        """
+        Explicitly restore a saved conversation into memory.
+
+        The restored session is detached from the database.
+        Changes require another explicit save operation.
+        """
+
+        self._ensure_open()
+        conversation_id = self._validate_session_id(
+            conversation_id
+        )
+
+        if conversation_id in self._sessions:
+            raise ValueError(
+                "This conversation is already active."
+            )
+
+        session = conversation_storage.load_conversation(
+            conversation_id
+        )
+
+        if session is None:
+            raise KeyError(
+                f"Saved conversation not found: {conversation_id}"
+            )
+
+        self._sessions[session.session_id] = session
+        self._active_session_id = session.session_id
+
+        logger.info("Saved conversation explicitly restored.")
+
+        return session
+
+    def list_saved_conversations(self) -> list[dict]:
+        """List saved conversation metadata from SQLite."""
+
+        self._ensure_open()
+
+        return conversation_storage.list_saved_conversations()
+
+    def delete_saved_conversation(
+        self,
+        conversation_id: str
+    ) -> bool:
+        """
+        Explicitly delete a saved conversation.
+
+        This does not remove a matching active in-memory session.
+        """
+
+        self._ensure_open()
+        conversation_id = self._validate_session_id(
+            conversation_id
+        )
+
+        deleted = conversation_storage.delete_conversation(
+            conversation_id
+        )
+
+        if deleted:
+            logger.info("Saved conversation deleted.")
+
+        return deleted
+
+    # ---------------------------------------------------------
+    # AI Response Generation
+    # ---------------------------------------------------------
+
+    def _generate_response(
+        self,
+        messages: list[dict[str, str]],
+        **kwargs: Any
+    ) -> str:
+        """Generate and validate an AI response."""
+
+        try:
+            response = self.ai_client.generate_response(
+                messages,
+                **kwargs
+            )
+
+        except Exception:
+            logger.exception(
+                "Conversation Engine failed to generate a response."
+            )
+            raise
+
+        if not isinstance(response, str):
+            raise TypeError(
+                "AI response must be a string."
+            )
+
+        response = response.strip()
+
+        if not response:
+            raise ValueError(
+                "AI returned an empty response."
+            )
+
+        return response
 
     def process_message(
         self,
@@ -34,21 +430,12 @@ class ConversationEngine:
         **kwargs: Any
     ) -> str:
         """
-        Process a user message and return the AI response.
+        Process a stateless user message.
 
-        Args:
-            user_message: Message submitted by the user.
-            system_prompt: Optional system-level instructions.
-            **kwargs: Additional AI provider parameters.
-
-        Returns:
-            Generated AI response.
+        This method is retained for backward compatibility.
         """
 
-        if self.is_closed:
-            raise RuntimeError(
-                "Conversation Engine is closed."
-            )
+        self._ensure_open()
 
         if not isinstance(user_message, str):
             raise TypeError(
@@ -92,29 +479,10 @@ class ConversationEngine:
             "Processing user message through Conversation Engine."
         )
 
-        try:
-            response = self.ai_client.generate_response(
-                messages,
-                **kwargs
-            )
-
-        except Exception:
-            logger.exception(
-                "Conversation Engine failed to generate a response."
-            )
-            raise
-
-        if not isinstance(response, str):
-            raise TypeError(
-                "AI response must be a string."
-            )
-
-        response = response.strip()
-
-        if not response:
-            raise ValueError(
-                "AI returned an empty response."
-            )
+        response = self._generate_response(
+            messages,
+            **kwargs
+        )
 
         logger.info(
             "Conversation response generated successfully."
@@ -122,14 +490,119 @@ class ConversationEngine:
 
         return response
 
+    def process_session_message(
+        self,
+        user_message: str,
+        session_id: str | None = None,
+        **kwargs: Any
+    ) -> str:
+        """
+        Process a message using an active conversation session.
+
+        Previous messages provide context to the AI.
+        Messages are stored only after a successful response.
+        """
+
+        self._ensure_open()
+
+        if not isinstance(user_message, str):
+            raise TypeError(
+                "User message must be a string."
+            )
+
+        user_message = user_message.strip()
+
+        if not user_message:
+            raise ValueError(
+                "User message cannot be empty."
+            )
+
+        if session_id is None:
+            session = self.get_active_session()
+
+            if session is None:
+                raise RuntimeError(
+                    "No active conversation session exists."
+                )
+
+        else:
+            session_id = self._validate_session_id(session_id)
+            session = self._sessions.get(session_id)
+
+            if session is None:
+                raise KeyError(
+                    f"Conversation session not found: {session_id}"
+                )
+
+        messages = []
+
+        if session.system_prompt is not None:
+            messages.append({
+                "role": "system",
+                "content": session.system_prompt,
+            })
+
+        # Include only previous complete exchanges.
+        previous_messages = session.messages[
+            -self.max_history_messages:
+        ]
+
+        # Avoid starting context with an assistant message.
+        if (
+            previous_messages
+            and previous_messages[0].role == "assistant"
+        ):
+            previous_messages = previous_messages[1:]
+
+        for message in previous_messages:
+            messages.append({
+                "role": message.role,
+                "content": message.content,
+            })
+
+        messages.append({
+            "role": "user",
+            "content": user_message,
+        })
+
+        logger.info(
+            "Processing message in conversation session."
+        )
+
+        # Do not modify history until the response succeeds.
+        response = self._generate_response(
+            messages,
+            **kwargs
+        )
+
+        session.add_message(
+            ConversationMessage(
+                role="user",
+                content=user_message
+            )
+        )
+
+        session.add_message(
+            ConversationMessage(
+                role="assistant",
+                content=response
+            )
+        )
+
+        logger.info(
+            "Session conversation response generated successfully."
+        )
+
+        return response
+
     def close(self) -> None:
-        """Close the Conversation Engine."""
+        """Close the engine and discard active sessions."""
 
         if self.is_closed:
             return
 
+        self._sessions.clear()
+        self._active_session_id = None
         self.is_closed = True
 
-        logger.info(
-            "Conversation Engine closed."
-        )
+        logger.info("Conversation Engine closed.")

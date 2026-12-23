@@ -1,18 +1,17 @@
-
 # NOVA
 
 ### Next-generation Observant Virtual Assistant
 
-NOVA is a Python-based AI desktop assistant for Windows, designed to evolve into an intelligent, context-aware assistant with voice interaction, persistent memory, proactive assistance, and privacy-controlled PC automation.
+NOVA is a Python-based AI desktop assistant for Windows, designed to evolve into an intelligent, context-aware assistant with AI conversation, persistent memory, voice interaction, proactive assistance, and privacy-controlled PC automation.
 
 ---
 
 ## Current Development Status
 
 - Version: 0.1.0
-- Current phase: Phase 2 - Memory System
+- Current phase: Phase 3.4 - Conversation Context
 - Python version: 3.12
-- Automated tests: 205 passing
+- Automated tests: 471 passing
 
 ### Implemented
 
@@ -44,20 +43,36 @@ NOVA is a Python-based AI desktop assistant for Windows, designed to evolve into
 - Separate confirmation for deleting all memories
 - Protection against outdated update and deletion proposals
 - Independent privacy permissions
-- Memory database initialization during application startup
 - Temporary pending suggestions discarded during shutdown
 
-### Planned
+**Phase 3 - AI Brain and Conversation**
 
-- AI conversation engine
-- Automatic memory suggestion generation using AI
-- Semantic memory search and embeddings
-- Voice interaction
-- Ambient context awareness
-- Proactive assistance
-- Privacy-controlled PC automation
-- GitHub intelligence
-- Desktop interface
+*AI Configuration and Client*
+- Secure environment-variable loading using `.env`
+- OpenAI API key validation
+- Protection of environment files through Git ignore rules
+- Provider-based AI client architecture
+- OpenAI provider integration
+- Mock AI provider for testing without API usage
+- Runtime AI provider switching
+- AI provider error handling and resource cleanup
+
+*Conversation Engine*
+- Independent conversation engine
+- Conversation message and session models
+- Conversation creation and session management
+- Multiple independent active conversations
+- Switching between conversations
+- Context-aware AI responses
+- Configurable conversation history limits
+- System prompt support
+- Conversation history management
+- Clearing and renaming conversations
+- Explicit conversation saving and restoration
+- Listing and deleting saved conversations
+- SQLite-based conversation persistence
+- Conversation content excluded from application logs
+- Assistant-level conversation API integration
 
 ---
 
@@ -102,9 +117,83 @@ NOVA has three independent memory permissions:
 
 All permissions are disabled by default.
 
-Permission changes take effect immediately and the permissions reset when a new permission manager is created.
+Permission changes take effect immediately and permissions reset when a new permission manager is created.
 
 The current permission manager is an application-level control, not a security boundary against arbitrary Python code with direct access to internal modules.
+
+---
+
+## Conversation Architecture
+
+NOVA uses a separate conversation system alongside its long-term memory system.
+
+### Conversation sessions
+
+Each conversation is represented by a session containing:
+
+- Unique session ID
+- Conversation title
+- Optional system prompt
+- Message history
+- Creation timestamp
+- Last updated timestamp
+
+Conversation messages support two roles:
+
+- `user`
+- `assistant`
+
+Multiple active sessions can be maintained independently. NOVA can create, switch, retrieve, rename, clear and close conversations.
+
+### Context-aware responses
+
+The conversation engine supplies the AI provider with:
+
+1. The conversation's system prompt, when available.
+2. Relevant previous messages.
+3. The latest user message.
+
+The conversation history limit is configurable.
+
+The full conversation history remains available in the active session, while only the configured number of recent messages is included in the AI request.
+
+Messages are added to the session only after a successful response.
+
+### Conversation persistence
+
+NOVA follows an explicit saving model.
+
+- Active conversations remain in application memory.
+- Conversations are not automatically saved.
+- Users explicitly save conversations when required.
+- Saved conversations can be restored into active memory.
+- Restoring a conversation does not automatically modify its saved database copy.
+- Changes to a restored conversation persist only after explicitly saving it again.
+- Saved conversations remain in SQLite until explicitly deleted.
+- Unsaved active conversations are discarded when NOVA shuts down.
+
+Conversation data is stored in separate SQLite tables from long-term memory records.
+
+Conversation content is not written to application logs.
+
+---
+
+## AI Provider Architecture
+
+NOVA uses a provider-based architecture to keep the conversation engine independent of the underlying AI service.
+
+Currently supported providers:
+
+| Provider | Purpose |
+|---|---|
+| `mock` | Local testing without external API requests |
+| `openai` | AI responses through the OpenAI API |
+
+The provider is selected through `config/settings.json`.
+
+The mock provider is useful for development and automated testing without consuming API credits.
+
+The OpenAI provider uses the configured API key and model. API credentials are loaded from environment variables rather than being stored in application settings.
 
 ---
 
@@ -112,10 +201,10 @@ The current permission manager is an application-level control, not a security b
 
 - Python 3.12
 - SQLite
+- OpenAI Python SDK
+- python-dotenv
 - JSON
 - Python Logging
-- OpenAI Python SDK (dependency; integration planned)
-- python-dotenv (dependency; environment loading planned)
 - pytest
 - Git and GitHub
 
@@ -126,7 +215,20 @@ The current permission manager is an application-level control, not a security b
 ```text
 NOVA/
 |
+|-- ai/
+|   |-- __init__.py
+|   |-- ai_client.py
+|   |-- base_provider.py
+|   |-- mock_provider.py
+|   |-- openai_provider.py
+|   |-- exceptions.py
+|   |-- conversation_engine.py
+|   |-- conversation_models.py
+|   `-- conversation_storage.py
+|
 |-- config/
+|   |-- __init__.py
+|   |-- env_loader.py
 |   `-- settings.json
 |
 |-- core/
@@ -154,19 +256,6 @@ NOVA/
 |-- tools/
 |
 |-- tests/
-|   |-- test_assistant.py
-|   |-- test_assistant_cleanup.py
-|   |-- test_assistant_memory.py
-|   |-- test_config.py
-|   |-- test_database.py
-|   |-- test_logger.py
-|   |-- test_memory_deletion.py
-|   |-- test_memory_manager.py
-|   |-- test_memory_manager_permissions.py
-|   |-- test_memory_models.py
-|   |-- test_memory_retrieval.py
-|   |-- test_memory_storage.py
-|   `-- test_permissions.py
 |
 |-- .env.example
 |-- .gitignore
@@ -177,7 +266,7 @@ NOVA/
 `-- README.md
 ```
 
-The local database and log files are excluded from Git.
+The local database, environment secrets and log files are excluded from Git.
 
 ---
 
@@ -224,12 +313,20 @@ Available settings include:
 - `auto_git_enabled`
 - `notifications_enabled`
 - `log_level`
+- `ai_provider`
+- `ai_model`
 
-The `.env.example` file provides a template for future environment-variable configuration.
+### Environment variables
 
-OpenAI API integration and automatic `.env` loading have not yet been implemented.
+NOVA loads sensitive configuration from a local `.env` file.
+
+Create a `.env` file in the project root using `.env.example` as a reference.
+
+The OpenAI provider requires an API key configured through the environment.
 
 Never commit actual API keys or other secrets to Git.
+
+The mock provider can be used without an OpenAI API key.
 
 ---
 
@@ -241,7 +338,15 @@ Run the application from the project root:
 python app.py
 ```
 
-During startup, NOVA initializes its SQLite memory database and creates its memory and privacy components.
+During startup, NOVA initializes:
+
+1. Application configuration and logging.
+2. The configured AI client.
+3. The conversation engine.
+4. The SQLite database.
+5. Memory and privacy components.
+
+The AI client and conversation engine are managed through the assistant lifecycle.
 
 All memory permissions remain disabled by default.
 
@@ -255,18 +360,17 @@ Run the complete test suite:
 python -m pytest tests -v
 ```
 
-Run individual test modules:
+Run an individual test module:
 
 ```powershell
-python -m pytest tests/test_memory_manager.py -v
-python -m pytest tests/test_memory_storage.py -v
-python -m pytest tests/test_memory_retrieval.py -v
-python -m pytest tests/test_permissions.py -v
+python -m pytest tests/test_conversation_models.py -v
 ```
 
 Latest verified test result:
 
-**205 passed**
+**471 passed**
+
+The automated tests cover configuration, lifecycle management, AI providers, conversation sessions, conversation context, conversation persistence, memory operations and privacy permissions.
 
 ---
 
@@ -288,54 +392,47 @@ Supported logging levels:
 
 Both console and file logging are supported.
 
+Conversation content is not written to application logs.
+
 ---
 
 ## Development Principles
 
 - Modular and maintainable architecture
+- Provider-independent AI architecture
 - Explicit application lifecycle management
 - Reliable resource cleanup
 - Privacy-first design
 - Separate permissions for observing, remembering and executing
 - Explicit approval for sensitive operations
 - Independent approval for individual memory proposals
+- Explicit control over conversation persistence
+- No automatic conversation saving
 - Automated testing before introducing new features
 
 ---
 
-## Current Limitations
+## Current Limitations and Future Development
 
-NOVA currently has a functional core foundation and a basic persistent memory infrastructure.
+The core foundation, persistent memory infrastructure, AI client and conversation context system have been implemented.
 
-The following capabilities have not yet been implemented:
+The following capabilities remain planned for future development:
 
-- Interactive AI conversation
-- OpenAI API integration
-- Automatic AI-driven memory extraction
+- AI-driven memory suggestion generation
+- Integration of relevant long-term memories into conversations
 - Semantic memory search and embeddings
+- Safe AI tool-calling foundation
 - Voice recognition and speech synthesis
-- Ambient monitoring
-- Proactive intelligence
-- PC automation
+- Ambient context awareness
+- Proactive assistance
+- Privacy-controlled Windows PC automation
+- GitHub intelligence
 - Desktop user interface
 
-Memory suggestions must currently be created through the Python memory manager API. There is no user-facing approval interface yet.
-
-These capabilities are planned for future development phases.
+There is currently no user-facing graphical interface for managing conversations or memory permissions. These operations are exposed through the Python application APIs.
 
 ---
 
 ## License
 
 License not yet specified.
-```
-
-Save the file.
-
-### Verify the documentation change
-
-Run:
-
-```powershell
-git diff -- README.md
-```
